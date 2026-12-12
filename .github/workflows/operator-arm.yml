@@ -1,0 +1,75 @@
+name: operator-arm
+# On each push: the command checked (bash -n, shellcheck errors, dry runs with operator-full's clone),
+# the package built. By hand (workflow_dispatch): the SD image of a profile and a board, kept as an artifact.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      profil:
+        description: "the image's profile: dsp, grgsm or full"
+        default: "dsp"
+      board:
+        description: "the board (rpi4b, orangepi5, ...); one board: the runner has 6 hours"
+        default: "rpi4b"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: bbaranoff/operator-full, path: operator-full }
+      - name: Syntax
+        run: |
+          bash -n operator-arm; sh -n osmo-build-arm
+          sudo apt-get install -y -q shellcheck
+          shellcheck -S error operator-arm
+      - name: Help, boards, check and dry runs
+        env: { OPERATOR_FULL: "${{ github.workspace }}/operator-full/operator-full" }
+        run: |
+          ./operator-arm --help | grep -q 'operator-full arm'
+          ./operator-arm boards
+          ./operator-arm check || true
+          ./operator-arm dsp --board all --dry-run
+          ./operator-arm full --board rpi4b,orangepi5 --dry-run
+          ! ./operator-arm --board 'a;b' --dry-run
+          ./osmo-build-arm dsp --dry-run | grep -q 'operator-full arm'
+
+  paquet:
+    runs-on: ubuntu-24.04
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - name: dpkg-buildpackage
+        run: |
+          sudo apt-get install -y -q debhelper
+          dpkg-buildpackage -us -uc -b -d
+          mkdir -p debs; cp ../*.deb debs/
+          dpkg-deb -f debs/*.deb Package Depends; dpkg-deb -c debs/*.deb | grep -E 'usr/bin/(operator-arm|osmo-build-arm)'
+      - uses: actions/upload-artifact@v4
+        with: { name: operator-arm-deb, path: debs/*.deb }
+
+  image:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    needs: check
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: bbaranoff/operator-full, path: operator-full }
+      - name: Disk (armbian/build needs ~50 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af >/dev/null || true
+          df -h /
+      - name: operator-arm ${{ inputs.profil }} --board ${{ inputs.board }}
+        run: sudo OPERATOR_FULL="$PWD/operator-full/operator-full" ./operator-arm "${{ inputs.profil }}" --board "${{ inputs.board }}" --sortie "$RUNNER_TEMP/arm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operator-arm-${{ inputs.profil }}-${{ inputs.board }}
+          path: |
+            ${{ runner.temp }}/arm/images/*.img*
+            ${{ runner.temp }}/arm/images/SHA256SUMS
+          compression-level: 0

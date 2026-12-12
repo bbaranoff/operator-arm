@@ -1,0 +1,26 @@
+Source: operator-arm
+Section: admin
+Priority: optional
+Maintainer: bbaranoff <bastienbaranoff@hotmail.fr>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/bbaranoff/operator-arm
+Rules-Requires-Root: no
+
+Package: operator-arm
+Architecture: all
+Depends: ${misc:Depends}, git, ca-certificates
+Recommends: docker.io
+Suggests: operator-dsp, operator-iso
+Description: Build the arm64 SD images of the GSM bench from the packages of the PPA
+ The operator-arm command builds an SD image per board (Raspberry Pi 4,
+ the Orange Pi 5 family, or any board of armbian/build) for one profile:
+ dsp (operator-dsp), grgsm (operator-grgsm) or full (operator-full). It
+ checks the machine (git, disk, Docker or an Ubuntu jammy/noble host),
+ calls « operator-full arm » for each board (the build module's CIBLE=arm:
+ armbian/build, the profile's metapackage installed in the image), then
+ writes SHA256SUMS.
+ .
+ Docker is only needed when this machine is not an Ubuntu jammy or noble:
+ armbian/build then runs in a container. osmo-build-arm is the same
+ command, under the name of osmo-operator's build-armbian.sh.

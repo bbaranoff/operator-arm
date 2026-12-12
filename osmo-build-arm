@@ -1,0 +1,3 @@
+#!/bin/sh
+# osmo-build-arm - the name of osmo-operator's armbian/build-armbian.sh, now operator-arm (same arguments: operator-arm --help)
+exec "$(dirname "$(readlink -f "$0")")/operator-arm" "$@"

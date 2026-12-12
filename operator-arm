@@ -1,0 +1,129 @@
+#!/bin/bash
+# operator-arm - the arm64 SD images of the GSM bench (Raspberry Pi 4, Orange Pi 5 family), built by
+#   armbian/build from the packages of the PPA. It checks this machine (root, git, the disk, Docker or a
+#   host armbian/build accepts), then calls « operator-full arm » for each board (the build module's
+#   CIBLE=arm: armbian/build, the profile's metapackage installed in the image), then writes SHA256SUMS.
+#
+#   sudo operator-arm [dsp|grgsm|full] [--board B] [--sortie DIR]   default full, rpi4b, DIR ./arm
+#        --board: one board, a comma-separated list, or a group:
+#                   rpi4   rpi4b (Raspberry Pi 4)
+#                   opi5   orangepi5 orangepi5b orangepi5-plus orangepi5pro orangepi5-max orangepi5-ultra
+#                   all    rpi4 + opi5
+#                 one image per board, one after the other
+#        Most compiled packages have no arm64 build in the PPA yet: then the build module compiles them
+#        in the image (its MODE=deb takes the .deb when there is one). Long.
+#   operator-arm boards       the boards and the groups
+#   operator-arm check        the machine: what is missing, nothing is done
+#   operator-arm --dry-run    the steps, nothing is done
+#   operator-arm --help       this text
+#
+# The operator-full command: the one in the PATH (package operator-dsp), else $OPERATOR_FULL, else a
+# clone of github.com/bbaranoff/operator-full kept in ~/.cache/operator-arm.
+# ARMBIAN_BRANCH (current), ARMBIAN_REF (main), ARMBIAN_OPTS: passed to armbian/build.
+# The images: DIR/images/*.img*; armbian/build's tree: DIR/src/armbian-build (kept from one run to the next).
+set -euo pipefail
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+DISQUE_MIN_GO=50          # armbian/build: its toolchains, the kernel, the rootfs, the image
+RPI4="rpi4b"
+OPI5="orangepi5 orangepi5b orangepi5-plus orangepi5pro orangepi5-max orangepi5-ultra"
+
+aide() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF"; }
+DRY=0
+faire() { printf '  + %s\n' "$*"; [ "$DRY" = 1 ] || "$@"; }
+etape() { printf '\n== %s\n' "$*"; }
+
+cartes() {   # --board value -> one board per line
+    local x
+    for x in ${1//,/ }; do
+        case "$x" in
+            rpi4) printf '%s\n' $RPI4 ;;
+            opi5) printf '%s\n' $OPI5 ;;
+            all)  printf '%s\n' $RPI4 $OPI5 ;;
+            [a-z0-9]*) [[ "$x" =~ ^[a-z0-9.-]+$ ]] || { echo "operator-arm : carte invalide : $x" >&2; exit 2; }
+                  echo "$x" ;;
+            *) echo "operator-arm : carte invalide : $x" >&2; exit 2 ;;
+        esac
+    done | awk '!vu[$0]++'
+}
+
+# ── the operator-full command ─────────────────────────────────────────────────────────────
+operator_full() {
+    if [ -n "${OPERATOR_FULL:-}" ]; then echo "$OPERATOR_FULL"; return; fi
+    if command -v operator-full >/dev/null; then command -v operator-full; return; fi
+    local c="${XDG_CACHE_HOME:-$HOME/.cache}/operator-arm/operator-full"
+    if [ -d "$c/.git" ]; then faire git -C "$c" pull -q --ff-only >&2
+    else faire git clone -q --depth 1 "${DEPOTS_URL:-https://github.com/bbaranoff}/operator-full" "$c" >&2 \
+             || { echo "operator-arm : operator-full introuvable (sudo apt install operator-dsp, ou OPERATOR_FULL=/chemin/operator-full)" >&2; exit 1; }; fi
+    echo "$c/operator-full"
+}
+
+# ── the machine ───────────────────────────────────────────────────────────────────────────
+hote_armbian() {   # armbian/build runs natively on Ubuntu jammy/noble (x86_64 or arm64), else in Docker
+    local id="" v=""
+    [ -r /etc/os-release ] && { id="$(. /etc/os-release; echo "${ID:-}")"; v="$(. /etc/os-release; echo "${VERSION_CODENAME:-}")"; }
+    [ "$id" = ubuntu ] && case "$v" in jammy|noble) return 0 ;; esac
+    return 1
+}
+disque_go() { df -BG --output=avail "$1" | tail -1 | tr -dc 0-9; }
+verifier() {   # DIR; 0: ready
+    local d="$1" ok=0 libre
+    command -v git >/dev/null && echo "  git : ok" || { echo "  manque : git (sudo apt install git)"; ok=1; }
+    case "$(uname -m)" in x86_64|aarch64) echo "  machine : $(uname -m)" ;;
+        *) echo "  machine : $(uname -m) - armbian/build veut x86_64 ou aarch64"; ok=1 ;; esac
+    if hote_armbian; then echo "  hôte : $(. /etc/os-release; echo "$PRETTY_NAME"), armbian/build y tourne directement"
+    elif command -v docker >/dev/null; then echo "  hôte : pas une Ubuntu jammy/noble, armbian/build passera par Docker"
+    else echo "  hôte : pas une Ubuntu jammy/noble et pas de Docker (sudo apt install docker.io)"; ok=1; fi
+    libre="$(disque_go "$(dirname "$d")" 2>/dev/null || disque_go .)"
+    if [ "${libre:-0}" -ge "$DISQUE_MIN_GO" ]; then echo "  disque : ${libre} Go libres"
+    else echo "  disque : ${libre:-?} Go libres, il en faut ${DISQUE_MIN_GO}"; ok=1; fi
+    [ "$(id -u)" = 0 ] && echo "  root : oui" || echo "  root : non (sudo operator-arm ...)"
+    return $ok
+}
+
+sommes() {   # DIR
+    local img="$1/images"
+    [ "$DRY" = 1 ] && { echo "  + sha256sum $img/*.img* > $img/SHA256SUMS"; return 0; }
+    ls "$img"/*.img* >/dev/null 2>&1 || { echo "operator-arm : aucune image dans $img" >&2; exit 1; }
+    ( cd "$img" && sha256sum -- *.img* > SHA256SUMS )
+    echo; ls -lh "$img" | sed 's/^/  /'; cat "$img/SHA256SUMS"
+    echo "sur la carte SD : xzcat <image>.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress"
+}
+
+# ── the arguments ────────────────────────────────────────────────────────────────────────
+profil=full; sortie="$PWD/arm"; carte=rpi4b; cmd=build
+while [ $# -gt 0 ]; do
+    case "$1" in
+        dsp|grgsm|full) profil="$1" ;;
+        check|boards) cmd="$1" ;;
+        --board)   carte="${2:?--board CARTE}"; shift ;;
+        --board=*) carte="${1#--board=}" ;;
+        --sortie)  sortie="${2:?--sortie DIR}"; shift ;;
+        --sortie=*) sortie="${1#--sortie=}" ;;
+        --dry-run) DRY=1 ;;
+        -h|--help|help) aide; exit 0 ;;
+        *) echo "operator-arm : inconnu : $1 (operator-arm --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+case "$sortie" in /*) ;; *) sortie="$PWD/$sortie" ;; esac
+
+case "$cmd" in
+    boards) printf 'rpi4   %s\nopi5   %s\nall    rpi4 + opi5\n' "$RPI4" "$OPI5"; echo "(toute autre carte d'armbian/build : --board <nom>)"; exit 0 ;;
+    check)  etape "la machine"; verifier "$sortie"; exit ;;
+esac
+liste="$(cartes "$carte")"; [ -n "$liste" ] || { echo "operator-arm : aucune carte" >&2; exit 2; }
+[ "$DRY" = 1 ] && echo "operator-arm : --dry-run : les étapes, rien n'est fait"
+etape "la machine"
+if ! verifier "$sortie"; then [ "$DRY" = 1 ] || { echo "operator-arm : la machine n'est pas prête (ci-dessus)" >&2; exit 1; }; fi
+[ "$DRY" = 1 ] || [ "$(id -u)" = 0 ] || { echo "operator-arm : il faut être root (armbian/build) : sudo operator-arm $profil --board $carte" >&2; exit 1; }
+of="$(operator_full)"
+dry=(); [ "$DRY" = 1 ] && dry=(--dry-run)
+echecs=()
+for b in $liste; do
+    etape "l'image $b, profil $profil : operator-full arm"
+    echo "  + $of arm $profil --board $b --sortie $sortie ${dry[*]}"
+    "$of" arm "$profil" --board "$b" --sortie "$sortie" "${dry[@]}" || echecs+=("$b")
+done
+etape "les sommes"
+sommes "$sortie"
+[ ${#echecs[@]} -eq 0 ] || { echo "operator-arm : en échec : ${echecs[*]}" >&2; exit 1; }
