@@ -1,0 +1,47 @@
+#!/bin/sh
+# c54x-pi-banc - le banc GSM de ce PC donne au Pi (pmOS, paquet apk c54x-modem-banc)
+# ses barres 2G, GNOME Appels et ses SMS. Le Pi 4 ne tient pas un appel sur son
+# propre banc emule : c'est ce PC qui fait le reseau.
+#
+#   c54x-pi-banc cle                 la cle de ce PC (creee au besoin), a autoriser
+#                                    sur le Pi : sudo c54x-modem-banc-cle "<cle>"
+#   c54x-pi-banc pi user@ADRESSE     le Pi a servir (/etc/default/c54x-pi-banc),
+#                                    puis active le service au demarrage
+#   c54x-pi-banc tunnel              ce que fait le service : ssh -R
+#   c54x-pi-banc etat                le service et ce que le Pi voit
+#
+# Le tunnel part DE CE PC (ssh -N -R) : les ports de commande du banc (VTY BSC
+# 4242, mobile 4247, MSC 4254, AMI Asterisk 5038) n'ont pas de mot de passe et
+# restent sur 127.0.0.1 ici ; ils n'apparaissent que sur 127.0.0.1 du Pi, et la
+# cle est restreinte cote Pi a ces seuls ports (permitlisten). Les SMS passent en
+# SMPP direct sur le LAN (MSC :2775) : sur le Pi, OSMO_SMPP_HOST=<ip de ce PC>
+# et OSMO_MS_MSISDN=<numero du mobile de ce banc> dans /etc/c54x/modem-banc.conf.
+set -eu
+D=/var/lib/c54x-pi-banc; K=$D/cle; CONF=/etc/default/c54x-pi-banc
+PORTS="${C54X_PI_PORTS:-4242 4247 4254 5038}"
+[ -r "$CONF" ] && . "$CONF"
+moi() { [ "$(id -u)" = 0 ] || { echo "a lancer en root (sudo)" >&2; exit 1; }; }
+case "${1:-}" in
+cle)
+    moi; install -d -m700 $D
+    [ -f $K ] || ssh-keygen -q -t ed25519 -N "" -C "c54x-pi-banc@$(hostname)" -f $K
+    cat $K.pub
+    echo "sur le Pi : sudo c54x-modem-banc-cle \"$(cat $K.pub)\"" >&2 ;;
+pi)
+    moi; [ -n "${2:-}" ] || { echo "c54x-pi-banc pi user@ADRESSE" >&2; exit 2; }
+    [ -f $K ] || "$0" cle >/dev/null
+    printf '# le Pi que sert le banc de ce PC (c54x-pi-banc)\nC54X_PI=%s\n' "$2" > $CONF
+    systemctl enable --now c54x-pi-banc.service
+    echo "le banc de ce PC est amene sur $2 (service c54x-pi-banc)" ;;
+tunnel)
+    [ -n "${C54X_PI:-}" ] || { echo "aucun Pi : c54x-pi-banc pi user@ADRESSE" >&2; exit 2; }
+    R=""; for p in $PORTS; do R="$R -R 127.0.0.1:$p:127.0.0.1:$p"; done
+    exec ssh -N -i $K -o IdentitiesOnly=yes -o BatchMode=yes \
+        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$D/known_hosts \
+        -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+        $R "$C54X_PI" ;;
+etat)
+    systemctl --no-pager status c54x-pi-banc.service 2>/dev/null | sed -n '1,4p'
+    echo "Pi : ${C54X_PI:-aucun}" ;;
+*) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

@@ -1,0 +1,16 @@
+[Unit]
+Description=c54x : le banc GSM de ce PC amene sur le Pi (barres 2G, appels, SMS du modem AT du Pi)
+After=network-online.target
+Wants=network-online.target
+# configure par « c54x-pi-banc pi user@ADRESSE »
+ConditionPathExists=/etc/default/c54x-pi-banc
+ConditionPathExists=/var/lib/c54x-pi-banc/cle
+
+[Service]
+ExecStart=/usr/bin/c54x-pi-banc tunnel
+# le Pi peut etre eteint, ou demarrer apres ce PC : on reessaie sans fin
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

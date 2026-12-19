@@ -37,3 +37,16 @@ clone of operator-full in `~/.cache/operator-arm`.
 built; by hand (`gh workflow run operator-arm -f profil=dsp -f board=rpi4b`) the image, kept as an artifact.
 
 The live amd64 ISO: [operator-iso](https://github.com/bbaranoff/operator-iso).
+
+## c54x-pi-banc: the bench of this PC for a postmarketOS Pi
+
+The Raspberry Pi 4 pmOS image of [c54x.org](https://c54x.org/rpi/) cannot hold a call on its own emulated bench. Its AT modem (apk `c54x-modem-banc`) plays instead the bench of a PC: `sudo apt install c54x-pi-banc` on the PC that runs the bench (operator-dsp), then
+
+```
+sudo c54x-pi-banc cle                       # prints this PC's key
+# on the Pi:  sudo c54x-modem-banc-cle "<the key>"
+#             /etc/c54x/modem-banc.conf : OSMO_MS_MSISDN=<this bench's mobile, e.g. 200101>, OSMO_SMPP_HOST=<this PC's LAN address>
+sudo c54x-pi-banc pi user@<the Pi's address>   # the service, at every boot
+```
+
+The tunnel leaves from the PC (`ssh -N -R`): the bench's control ports (osmo-bsc, mobile and osmo-msc VTYs, Asterisk AMI) have no password; they stay on the PC's 127.0.0.1 and appear only on the Pi's 127.0.0.1, with a key restricted on the Pi to those ports. The Pi then shows the 2G bars, places GNOME Calls calls (the voice stays on the PC's bench) and sends/receives SMS (SMPP on the LAN).

@@ -24,3 +24,18 @@ Description: Build the arm64 SD images of the GSM bench from the packages of the
  Docker is only needed when this machine is not an Ubuntu jammy or noble:
  armbian/build then runs in a container. osmo-build-arm is the same
  command, under the name of osmo-operator's build-armbian.sh.
+
+Package: c54x-pi-banc
+Architecture: all
+Depends: ${misc:Depends}, openssh-client
+Recommends: operator-dsp
+Description: Give the GSM bench of this PC to a postmarketOS Raspberry Pi
+ The Raspberry Pi 4 image of c54x.org (pmOS, Phosh) cannot hold a call on its
+ own emulated bench. Its AT modem (apk c54x-modem-banc) plays instead the
+ bench of this PC: the c54x-pi-banc service opens an SSH tunnel from this PC
+ to the Pi (ssh -R) that brings the bench's control ports (osmo-bsc, mobile and
+ osmo-msc VTYs, Asterisk AMI) to the Pi's 127.0.0.1 only. The Pi then shows the
+ 2G bars, places GNOME Calls calls and sends SMS through this bench.
+ .
+ c54x-pi-banc cle prints the key to authorize on the Pi (c54x-modem-banc-cle,
+ restricted to those ports); c54x-pi-banc pi user@ADDRESS enables the service.
