@@ -3,8 +3,13 @@
 The arm64 SD images of the GSM bench (Raspberry Pi 4, Orange Pi 5 family), from **one command**: armbian/build
 makes the image, the bench comes from the packages of the PPA.
 
+The packages are in the apt repository of c54x.org (Ubuntu 24.04; « the PPA » below: it replaces the
+Launchpad PPA `ppa:pl4ystore/ppa`, see [osmo-ppa](https://github.com/bbaranoff/osmo-ppa)).
+
 ```sh
-sudo add-apt-repository -y ppa:pl4ystore/ppa && sudo apt install operator-arm
+sudo curl -fsSL https://c54x.org/git/api/packages/c54x/debian/repository.key -o /etc/apt/keyrings/c54x.asc
+echo "deb [signed-by=/etc/apt/keyrings/c54x.asc] https://c54x.org/git/api/packages/c54x/debian noble main" | sudo tee /etc/apt/sources.list.d/c54x.list
+sudo apt update && sudo apt install operator-arm
 operator-arm check                           # the machine: git, disk (50 GB), Docker or Ubuntu jammy/noble, root
 operator-arm boards                          # rpi4, opi5, all
 sudo operator-arm dsp --board rpi4b          # dsp | grgsm | full (default) -> ./arm/images/*.img*
